@@ -1,0 +1,312 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard EC2 infrastructure for deploying
+  the Docker-based Flask e-commerce application
+  from GitHub Container Registry.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+    Description: Deployment environment
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+    Description: EC2 instance type
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Latest Amazon Linux 2023 AMI
+
+  AllowedCidr:
+    Type: String
+    Description: Your public IPv4 address with /32
+    AllowedPattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/32$'
+    ConstraintDescription: Enter a single IPv4 address ending in /32
+
+  ImageTag:
+    Type: String
+    Default: latest
+    AllowedPattern: '^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$'
+    Description: Docker image tag from GHCR
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # 1. EC2 Security Group
+
+  CloudGuardSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+
+      GroupDescription: Allow CloudGuard application access from developer IP
+
+      VpcId: !ImportValue cloudguard-network-VpcId
+
+      SecurityGroupIngress:
+
+        - Description: Allow Flask application access
+          IpProtocol: tcp
+          FromPort: 5000
+          ToPort: 5000
+          CidrIp: !Ref AllowedCidr
+
+      SecurityGroupEgress:
+
+        - Description: Allow outbound connections
+          IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+
+      Tags:
+
+        - Key: Name
+          Value: cloudguard-app-sg
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # 2. EC2 Application Server
+
+  CloudGuardEC2Instance:
+    Type: AWS::EC2::Instance
+
+    CreationPolicy:
+      ResourceSignal:
+        Count: 1
+        Timeout: PT15M
+
+    Properties:
+
+      InstanceType: !Ref InstanceType
+
+      ImageId: !Ref LatestAmiId
+
+      # Attach existing IAM instance profile
+
+      IamInstanceProfile: !ImportValue cloudguard-iam-InstanceProfileName
+
+      # Network configuration
+
+      NetworkInterfaces:
+
+        - DeviceIndex: '0'
+          AssociatePublicIpAddress: true
+          DeleteOnTermination: true
+          SubnetId: !ImportValue cloudguard-network-PublicSubnetId
+
+          GroupSet:
+            - !Ref CloudGuardSecurityGroup
+
+      # Root EBS volume
+
+      BlockDeviceMappings:
+
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+
+      # Require IMDSv2
+
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+
+      # Use standard CPU credit mode
+
+      CreditSpecification:
+        CPUCredits: standard
+
+      # Basic EC2 monitoring
+
+      Monitoring: false
+
+      # Resource tags
+
+      Tags:
+
+        - Key: Name
+          Value: cloudguard-app-server
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+      # EC2 startup script
+
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+
+          exec > >(tee -a /var/log/cloudguard-bootstrap.log) 2>&1
+
+          echo "Starting CloudGuard deployment"
+
+          # Notify CloudFormation about deployment result
+
+          signal_result() {
+            result=$?
+            trap - EXIT
+
+            if [ -x /opt/aws/bin/cfn-signal ]; then
+              /opt/aws/bin/cfn-signal \
+                --exit-code "$result" \
+                --stack '${AWS::StackName}' \
+                --resource CloudGuardEC2Instance \
+                --region '${AWS::Region}'
+            fi
+
+            exit "$result"
+          }
+
+          trap signal_result EXIT
+
+          # Install CloudFormation helper scripts
+
+          dnf install -y aws-cfn-bootstrap
+
+          # Install Docker
+
+          echo "Installing Docker"
+
+          dnf install -y docker
+
+          # Start Docker service
+
+          systemctl enable --now docker
+
+          # Start Systems Manager Agent
+
+          systemctl enable --now amazon-ssm-agent
+
+          # Verify Docker installation
+
+          docker --version
+
+          # Define Docker image
+
+          IMAGE="ghcr.io/varadjoshi223/cloudguard-store:${ImageTag}"
+
+          # Download application image
+
+          echo "Pulling application image from GHCR"
+
+          docker pull "$IMAGE"
+
+          # Start application container
+
+          echo "Starting CloudGuard application"
+
+          docker run -d \
+            --name cloudguard-app \
+            --restart unless-stopped \
+            --memory 256m \
+            --cpus 1 \
+            --log-driver json-file \
+            --log-opt max-size=10m \
+            --log-opt max-file=3 \
+            -e ENABLE_SIMULATION=false \
+            -p 5000:5000 \
+            "$IMAGE"
+
+          # Wait for application readiness
+
+          echo "Checking application health"
+
+          for attempt in {1..30}
+          do
+            echo "Health check attempt $attempt"
+
+            if curl -fsS --max-time 5 \
+              http://127.0.0.1:5000/health
+            then
+              echo "CloudGuard application is healthy"
+              exit 0
+            fi
+
+            sleep 5
+          done
+
+          # Display logs if startup fails
+
+          echo "Application health check failed"
+
+          docker logs cloudguard-app || true
+
+          exit 1
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  InstanceId:
+    Description: CloudGuard EC2 instance ID
+    Value: !Ref CloudGuardEC2Instance
+
+    Export:
+      Name: !Sub '${AWS::StackName}-InstanceId'
+
+  PublicIPAddress:
+    Description: EC2 public IPv4 address
+    Value: !GetAtt CloudGuardEC2Instance.PublicIp
+
+  PrivateIPAddress:
+    Description: EC2 private IPv4 address
+    Value: !GetAtt CloudGuardEC2Instance.PrivateIp
+
+  ApplicationURL:
+    Description: CloudGuard application URL
+    Value: !Sub 'http://${CloudGuardEC2Instance.PublicIp}:5000'
+
+  HealthCheckURL:
+    Description: Application health endpoint
+    Value: !Sub 'http://${CloudGuardEC2Instance.PublicIp}:5000/health'
+
+  SecurityGroupId:
+    Description: CloudGuard application security group ID
+    Value: !Ref CloudGuardSecurityGroup
+
+    Export:
+      Name: !Sub '${AWS::StackName}-SecurityGroupId'
+
+  DockerImage:
+    Description: Deployed GHCR Docker image
+    Value: !Sub 'ghcr.io/varadjoshi223/cloudguard-store:${ImageTag}'
+
+  DeploymentEnvironment:
+    Description: Current deployment environment
+    Value: !Ref Environment

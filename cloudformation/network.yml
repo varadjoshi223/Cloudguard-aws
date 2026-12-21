@@ -1,0 +1,198 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard network infrastructure for the Docker-based
+  e-commerce application. Creates a VPC, public subnet,
+  internet gateway and public route table.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+    Description: Deployment environment
+
+  VpcCidr:
+    Type: String
+    Default: 10.0.0.0/16
+    Description: IPv4 CIDR block for CloudGuard VPC
+
+  PublicSubnetCidr:
+    Type: String
+    Default: 10.0.1.0/24
+    Description: IPv4 CIDR block for the public subnet
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # 1. Create Virtual Private Cloud
+
+  CloudGuardVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      InstanceTenancy: default
+
+      Tags:
+        - Key: Name
+          Value: cloudguard-vpc
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # 2. Create Internet Gateway
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+
+      Tags:
+        - Key: Name
+          Value: cloudguard-igw
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # 3. Attach Internet Gateway to VPC
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref CloudGuardVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # 4. Create Public Subnet
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CloudGuardVPC
+      CidrBlock: !Ref PublicSubnetCidr
+
+      AvailabilityZone: !Select
+        - 0
+        - !GetAZs ''
+
+      MapPublicIpOnLaunch: false
+
+      Tags:
+        - Key: Name
+          Value: cloudguard-public-subnet
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # 5. Create Public Route Table
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref CloudGuardVPC
+
+      Tags:
+        - Key: Name
+          Value: cloudguard-public-rt
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # 6. Create Default Internet Route
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  # 7. Associate Public Subnet with Route Table
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  VpcId:
+    Description: CloudGuard VPC ID
+    Value: !Ref CloudGuardVPC
+    Export:
+      Name: !Sub '${AWS::StackName}-VpcId'
+
+  PublicSubnetId:
+    Description: CloudGuard public subnet ID
+    Value: !Ref PublicSubnet
+    Export:
+      Name: !Sub '${AWS::StackName}-PublicSubnetId'
+
+  InternetGatewayId:
+    Description: CloudGuard Internet Gateway ID
+    Value: !Ref InternetGateway
+    Export:
+      Name: !Sub '${AWS::StackName}-InternetGatewayId'
+
+  PublicRouteTableId:
+    Description: CloudGuard public route table ID
+    Value: !Ref PublicRouteTable
+    Export:
+      Name: !Sub '${AWS::StackName}-PublicRouteTableId'
+
+  VpcCidrBlock:
+    Description: CloudGuard VPC CIDR block
+    Value: !Ref VpcCidr
+
+  PublicSubnetCidrBlock:
+    Description: CloudGuard public subnet CIDR block
+    Value: !Ref PublicSubnetCidr
+
+  AvailabilityZone:
+    Description: Availability Zone of the public subnet
+    Value: !GetAtt PublicSubnet.AvailabilityZone
+
+  DeploymentEnvironment:
+    Description: Current deployment environment
+    Value: !Ref Environment

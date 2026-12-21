@@ -1,0 +1,148 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: CloudGuard EC2 role and instance profile for Systems Manager and CloudWatch.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # EC2 IAM Role
+
+  CloudGuardEC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cloudguard-ec2-role
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/CloudGuardEC2Boundary'
+      Description: Allows CloudGuard EC2 to use Systems Manager and CloudWatch.
+
+      # Trust Policy
+
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEC2ToAssumeRole
+            Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+
+      # AWS Systems Manager Policy
+
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+
+      # CloudWatch Inline Policy
+
+      Policies:
+        - PolicyName: CloudGuardCloudWatchPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+
+              # Publish memory and disk metrics
+
+              - Sid: PublishCloudGuardMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'cloudwatch:namespace':
+                      - CloudGuard
+                      - CWAgent
+                    'aws:RequestedRegion': !Ref AWS::Region
+
+              # Publish application logs
+
+              - Sid: PublishApplicationLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/cloudguard/*:log-stream:*'
+
+              # Read log stream information
+
+              - Sid: DescribeApplicationLogStreams
+                Effect: Allow
+                Action: logs:DescribeLogStreams
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/cloudguard/*:*'
+
+              # Read monitoring information
+
+              - Sid: ReadMonitoringInformation
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - ec2:DescribeTags
+                  - ec2:DescribeVolumes
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': !Ref AWS::Region
+
+      # Resource Tags
+
+      Tags:
+        - Key: Name
+          Value: cloudguard-ec2-role
+        - Key: Project
+          Value: CloudGuard
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # EC2 Instance Profile
+
+  CloudGuardInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: cloudguard-ec2-instance-profile
+      Path: '/'
+      Roles:
+        - !Ref CloudGuardEC2Role
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  EC2RoleName:
+    Value: !Ref CloudGuardEC2Role
+    Export:
+      Name: !Sub '${AWS::StackName}-EC2RoleName'
+
+  EC2RoleArn:
+    Value: !GetAtt CloudGuardEC2Role.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-EC2RoleArn'
+
+  InstanceProfileName:
+    Value: !Ref CloudGuardInstanceProfile
+    Export:
+      Name: !Sub '${AWS::StackName}-InstanceProfileName'
+
+  InstanceProfileArn:
+    Value: !GetAtt CloudGuardInstanceProfile.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-InstanceProfileArn'
+
+  DeploymentEnvironment:
+    Value: !Ref Environment

@@ -1,0 +1,146 @@
+name: CloudGuard Docker Build and Publish
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: varadjoshi223/cloudguard-store
+
+concurrency:
+  group: cloudguard-ghcr-publish
+  cancel-in-progress: false
+
+jobs:
+
+  build-and-publish:
+
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 20
+
+    steps:
+
+      # Step 1 - Download repository code
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Step 2 - Build Docker image
+      - name: Build Docker image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t $REGISTRY/$IMAGE_NAME:${{ github.sha }} \
+            -t $REGISTRY/$IMAGE_NAME:latest \
+            ./application
+
+      # Step 3 - Verify Docker image
+      - name: List Docker images
+        run: docker images
+
+      # Step 4 - Start temporary container
+      - name: Run application container
+        run: |
+          docker run -d \
+            --name cloudguard-test \
+            -p 127.0.0.1:5000:5000 \
+            -e ENABLE_SIMULATION=false \
+            --memory=256m \
+            --cpus=1 \
+            $REGISTRY/$IMAGE_NAME:${{ github.sha }}
+
+      # Step 5 - Test application
+            # Step 5 - Wait until application is ready
+      - name: Test application health
+        run: |
+          echo "Waiting for application to become ready..."
+
+          for i in {1..15}
+          do
+            echo "Health check attempt $i of 15"
+
+            if curl -fsS --max-time 5 http://127.0.0.1:5000/health
+            then
+              echo "Application is healthy!"
+              break
+            fi
+
+            if [ "$i" -eq 15 ]
+            then
+              echo "Application failed to become ready"
+              docker logs cloudguard-test
+              exit 1
+            fi
+
+            sleep 3
+          done
+
+          echo "Testing products endpoint..."
+
+          curl -fsS --max-time 5 http://127.0.0.1:5000/products
+
+          echo "Application tests passed successfully"
+      # Step 6 - Scan the exact image being published
+      - name: Run Trivy security scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: ghcr.io/varadjoshi223/cloudguard-store:${{ github.sha }}
+          scan-type: image
+          format: table
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          timeout: '10m'
+
+      # Step 7 - Authenticate with GHCR
+      - name: Login to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login $REGISTRY \
+            -u "${{ github.actor }}" \
+            --password-stdin
+
+      # Step 8 - Publish versioned Docker image
+      - name: Push commit-based image
+        run: |
+          docker push $REGISTRY/$IMAGE_NAME:${{ github.sha }}
+
+      # Step 9 - Publish latest Docker image
+      - name: Push latest image
+        run: |
+          docker push $REGISTRY/$IMAGE_NAME:latest
+
+      # Step 10 - Display published image details
+      - name: Display published images
+        run: |
+          echo "Docker images published successfully"
+          echo "$REGISTRY/$IMAGE_NAME:latest"
+          echo "$REGISTRY/$IMAGE_NAME:${{ github.sha }}"
+
+      # Step 11 - Show logs if something fails
+      - name: Display application logs on failure
+        if: failure()
+        run: docker logs cloudguard-test || true
+
+      # Step 12 - Cleanup
+      - name: Cleanup temporary resources
+        if: always()
+        run: |
+          docker rm -f cloudguard-test || true
+          docker logout $REGISTRY || true
