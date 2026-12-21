@@ -3,7 +3,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   CloudGuard EC2 infrastructure for deploying
   the Docker-based Flask e-commerce application
-  from GitHub Container Registry.
+  from GitHub Container Registry with CloudWatch logging.
 
 # --------------------------------------------------
 # PARAMETERS
@@ -54,6 +54,7 @@ Resources:
 
   CloudGuardSecurityGroup:
     Type: AWS::EC2::SecurityGroup
+
     Properties:
 
       GroupDescription: Allow CloudGuard application access from developer IP
@@ -225,7 +226,7 @@ Resources:
 
           docker pull "$IMAGE"
 
-          # Start application container
+          # Start application with CloudWatch logging
 
           echo "Starting CloudGuard application"
 
@@ -234,9 +235,11 @@ Resources:
             --restart unless-stopped \
             --memory 256m \
             --cpus 1 \
-            --log-driver json-file \
-            --log-opt max-size=10m \
-            --log-opt max-file=3 \
+            --log-driver=awslogs \
+            --log-opt awslogs-region=${AWS::Region} \
+            --log-opt awslogs-group=/cloudguard/application \
+            --log-opt awslogs-stream=cloudguard-store \
+            --log-opt awslogs-create-group=false \
             -e ENABLE_SIMULATION=false \
             -p 5000:5000 \
             "$IMAGE"
