@@ -1,0 +1,586 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard EventBridge infrastructure for detecting
+  AWS security changes and operational incidents
+  using CloudTrail and CloudWatch events.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+    Description: Deployment environment
+
+  IncidentLambdaArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws:lambda:ap-south-1:[0-9]{12}:function:cloudguard-[a-zA-Z0-9_-]+$'
+    Description: ARN of the CloudGuard incident detection Lambda
+
+  IAMForwardingRoleArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws:iam::[0-9]{12}:role/cloudguard-[a-zA-Z0-9_-]+$'
+    Description: IAM role for forwarding IAM events to Mumbai
+
+# --------------------------------------------------
+# CONDITIONS
+# --------------------------------------------------
+
+Conditions:
+
+  IsMumbaiRegion: !Equals
+    - !Ref AWS::Region
+    - ap-south-1
+
+  IsVirginiaRegion: !Equals
+    - !Ref AWS::Region
+    - us-east-1
+
+  EnableLambdaTarget: !Not
+    - !Equals
+      - !Ref IncidentLambdaArn
+      - ''
+
+  EnableIAMForwarding: !Not
+    - !Equals
+      - !Ref IAMForwardingRoleArn
+      - ''
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # ------------------------------------------------
+  # 1. Security Group Change Detection
+  # ------------------------------------------------
+
+  SecurityGroupChangeRule:
+    Type: AWS::Events::Rule
+
+    Condition: IsMumbaiRegion
+
+    Properties:
+
+      Name: cloudguard-security-group-changes
+
+      Description: >
+        Detect security group rule additions,
+        modifications and removals.
+
+      EventBusName: default
+
+      State: !If
+        - EnableLambdaTarget
+        - ENABLED
+        - DISABLED
+
+      EventPattern:
+
+        account:
+          - !Ref AWS::AccountId
+
+        source:
+          - aws.ec2
+
+        detail-type:
+          - AWS API Call via CloudTrail
+
+        detail:
+
+          eventSource:
+            - ec2.amazonaws.com
+
+          eventName:
+            - AuthorizeSecurityGroupIngress
+            - AuthorizeSecurityGroupEgress
+            - RevokeSecurityGroupIngress
+            - RevokeSecurityGroupEgress
+            - ModifySecurityGroupRules
+
+          errorCode:
+            - exists: false
+
+      Targets: !If
+
+        - EnableLambdaTarget
+
+        - - Id: SecurityGroupIncidentTarget
+            Arn: !Ref IncidentLambdaArn
+
+        - !Ref AWS::NoValue
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 2. IAM Policy Change Detection
+  # ------------------------------------------------
+
+  IAMPolicyChangeRule:
+    Type: AWS::Events::Rule
+
+    Condition: IsMumbaiRegion
+
+    Properties:
+
+      Name: cloudguard-iam-policy-changes
+
+      Description: >
+        Detect IAM policy and permission changes
+        forwarded to the Mumbai event bus.
+
+      EventBusName: default
+
+      State: !If
+        - EnableLambdaTarget
+        - ENABLED
+        - DISABLED
+
+      EventPattern:
+
+        account:
+          - !Ref AWS::AccountId
+
+        source:
+          - aws.iam
+
+        detail-type:
+          - AWS API Call via CloudTrail
+
+        detail:
+
+          eventSource:
+            - iam.amazonaws.com
+
+          eventName:
+            - CreatePolicy
+            - DeletePolicy
+            - CreatePolicyVersion
+            - DeletePolicyVersion
+            - SetDefaultPolicyVersion
+            - AttachUserPolicy
+            - DetachUserPolicy
+            - AttachRolePolicy
+            - DetachRolePolicy
+            - AttachGroupPolicy
+            - DetachGroupPolicy
+            - PutUserPolicy
+            - DeleteUserPolicy
+            - PutRolePolicy
+            - DeleteRolePolicy
+            - PutGroupPolicy
+            - DeleteGroupPolicy
+            - UpdateAssumeRolePolicy
+
+          errorCode:
+            - exists: false
+
+      Targets: !If
+
+        - EnableLambdaTarget
+
+        - - Id: IAMIncidentTarget
+            Arn: !Ref IncidentLambdaArn
+
+        - !Ref AWS::NoValue
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 3. EC2 Instance Stop Detection
+  # ------------------------------------------------
+
+  EC2StopRule:
+    Type: AWS::Events::Rule
+
+    Condition: IsMumbaiRegion
+
+    Properties:
+
+      Name: cloudguard-ec2-stop
+
+      Description: >
+        Detect successful EC2 StopInstances API calls.
+
+      EventBusName: default
+
+      State: !If
+        - EnableLambdaTarget
+        - ENABLED
+        - DISABLED
+
+      EventPattern:
+
+        account:
+          - !Ref AWS::AccountId
+
+        source:
+          - aws.ec2
+
+        detail-type:
+          - AWS API Call via CloudTrail
+
+        detail:
+
+          eventSource:
+            - ec2.amazonaws.com
+
+          eventName:
+            - StopInstances
+
+          errorCode:
+            - exists: false
+
+      Targets: !If
+
+        - EnableLambdaTarget
+
+        - - Id: EC2StopIncidentTarget
+            Arn: !Ref IncidentLambdaArn
+
+        - !Ref AWS::NoValue
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 4. S3 Public Access Change Detection
+  # ------------------------------------------------
+
+  S3PublicAccessChangeRule:
+    Type: AWS::Events::Rule
+
+    Condition: IsMumbaiRegion
+
+    Properties:
+
+      Name: cloudguard-s3-public-access
+
+      Description: >
+        Detect S3 bucket policy and public access
+        configuration changes.
+
+      EventBusName: default
+
+      State: !If
+        - EnableLambdaTarget
+        - ENABLED
+        - DISABLED
+
+      EventPattern:
+
+        account:
+          - !Ref AWS::AccountId
+
+        source:
+          - aws.s3
+
+        detail-type:
+          - AWS API Call via CloudTrail
+
+        detail:
+
+          eventSource:
+            - s3.amazonaws.com
+
+          eventName:
+            - PutBucketPublicAccessBlock
+            - DeleteBucketPublicAccessBlock
+            - PutBucketPolicy
+            - DeleteBucketPolicy
+            - PutBucketAcl
+
+          errorCode:
+            - exists: false
+
+      Targets: !If
+
+        - EnableLambdaTarget
+
+        - - Id: S3IncidentTarget
+            Arn: !Ref IncidentLambdaArn
+
+        - !Ref AWS::NoValue
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 5. CloudWatch Operational Alarm Detection
+  # ------------------------------------------------
+
+  CloudWatchAlarmRule:
+    Type: AWS::Events::Rule
+
+    Condition: IsMumbaiRegion
+
+    Properties:
+
+      Name: cloudguard-cloudwatch-alarms
+
+      Description: >
+        Detect high EC2 CPU utilization and repeated
+        application HTTP server errors.
+
+      EventBusName: default
+
+      State: !If
+        - EnableLambdaTarget
+        - ENABLED
+        - DISABLED
+
+      EventPattern:
+
+        account:
+          - !Ref AWS::AccountId
+
+        source:
+          - aws.cloudwatch
+
+        detail-type:
+          - CloudWatch Alarm State Change
+
+        detail:
+
+          alarmName:
+            - cloudguard-high-cpu
+            - cloudguard-application-errors
+
+          state:
+
+            value:
+              - ALARM
+
+      Targets: !If
+
+        - EnableLambdaTarget
+
+        - - Id: CloudWatchIncidentTarget
+            Arn: !Ref IncidentLambdaArn
+
+        - !Ref AWS::NoValue
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 6. Cross-region IAM Event Forwarding
+  # ------------------------------------------------
+
+  IAMForwardingRule:
+    Type: AWS::Events::Rule
+
+    Condition: IsVirginiaRegion
+
+    Properties:
+
+      Name: cloudguard-iam-forwarding
+
+      Description: >
+        Forward IAM policy changes from Northern
+        Virginia to the Mumbai default event bus.
+
+      EventBusName: default
+
+      State: !If
+        - EnableIAMForwarding
+        - ENABLED
+        - DISABLED
+
+      EventPattern:
+
+        account:
+          - !Ref AWS::AccountId
+
+        source:
+          - aws.iam
+
+        detail-type:
+          - AWS API Call via CloudTrail
+
+        detail:
+
+          eventSource:
+            - iam.amazonaws.com
+
+          eventName:
+            - CreatePolicy
+            - DeletePolicy
+            - CreatePolicyVersion
+            - DeletePolicyVersion
+            - SetDefaultPolicyVersion
+            - AttachUserPolicy
+            - DetachUserPolicy
+            - AttachRolePolicy
+            - DetachRolePolicy
+            - AttachGroupPolicy
+            - DetachGroupPolicy
+            - PutUserPolicy
+            - DeleteUserPolicy
+            - PutRolePolicy
+            - DeleteRolePolicy
+            - PutGroupPolicy
+            - DeleteGroupPolicy
+            - UpdateAssumeRolePolicy
+
+          errorCode:
+            - exists: false
+
+      Targets: !If
+
+        - EnableIAMForwarding
+
+        - - Id: MumbaiEventBusTarget
+
+            Arn: !Sub 'arn:${AWS::Partition}:events:ap-south-1:${AWS::AccountId}:event-bus/default'
+
+            RoleArn: !Ref IAMForwardingRoleArn
+
+        - !Ref AWS::NoValue
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  SecurityGroupRuleArn:
+    Condition: IsMumbaiRegion
+
+    Description: Security group change detection rule ARN
+
+    Value: !GetAtt SecurityGroupChangeRule.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-SecurityGroupRuleArn'
+
+  IAMPolicyRuleArn:
+    Condition: IsMumbaiRegion
+
+    Description: IAM policy change detection rule ARN
+
+    Value: !GetAtt IAMPolicyChangeRule.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-IAMPolicyRuleArn'
+
+  EC2StopRuleArn:
+    Condition: IsMumbaiRegion
+
+    Description: EC2 stop detection rule ARN
+
+    Value: !GetAtt EC2StopRule.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-EC2StopRuleArn'
+
+  S3PublicAccessRuleArn:
+    Condition: IsMumbaiRegion
+
+    Description: S3 public access detection rule ARN
+
+    Value: !GetAtt S3PublicAccessChangeRule.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-S3PublicAccessRuleArn'
+
+  CloudWatchAlarmRuleArn:
+    Condition: IsMumbaiRegion
+
+    Description: CloudWatch operational alarm rule ARN
+
+    Value: !GetAtt CloudWatchAlarmRule.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-CloudWatchAlarmRuleArn'
+
+  IAMForwardingRuleArn:
+    Condition: IsVirginiaRegion
+
+    Description: Cross-region IAM forwarding rule ARN
+
+    Value: !GetAtt IAMForwardingRule.Arn
+
+  IncidentRoutingStatus:
+    Condition: IsMumbaiRegion
+
+    Description: Current Lambda routing status
+
+    Value: !If
+      - EnableLambdaTarget
+      - Enabled
+      - Disabled
+
+  IAMForwardingStatus:
+    Condition: IsVirginiaRegion
+
+    Description: Current IAM forwarding status
+
+    Value: !If
+      - EnableIAMForwarding
+      - Enabled
+      - Disabled
