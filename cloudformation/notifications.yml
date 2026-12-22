@@ -1,0 +1,129 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard SNS notification infrastructure for
+  delivering AWS security and operational incident
+  alerts through email.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+    Description: Deployment environment
+
+  NotificationEmail:
+    Type: String
+    NoEcho: true
+    MinLength: 5
+    MaxLength: 254
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    ConstraintDescription: Enter a valid email address
+    Description: Email address for CloudGuard incident notifications
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # ------------------------------------------------
+  # 1. SNS Incident Notification Topic
+  # ------------------------------------------------
+
+  CloudGuardIncidentTopic:
+    Type: AWS::SNS::Topic
+
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+
+    Properties:
+
+      # SNS topic name
+
+      TopicName: cloudguard-incidents
+
+      # Human-readable topic name
+
+      DisplayName: CloudGuard Alerts
+
+      # Standard SNS topic
+
+      FifoTopic: false
+
+      # Resource tags
+
+      Tags:
+
+        - Key: Name
+          Value: cloudguard-incidents
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 2. SNS Email Subscription
+  # ------------------------------------------------
+
+  CloudGuardEmailSubscription:
+    Type: AWS::SNS::Subscription
+
+    Properties:
+
+      # Reference the SNS topic
+
+      TopicArn: !Ref CloudGuardIncidentTopic
+
+      # Email notification protocol
+
+      Protocol: email
+
+      # Email address supplied during deployment
+
+      Endpoint: !Ref NotificationEmail
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  IncidentTopicArn:
+    Description: CloudGuard SNS incident notification topic ARN
+
+    Value: !Ref CloudGuardIncidentTopic
+
+    Export:
+      Name: !Sub '${AWS::StackName}-IncidentTopicArn'
+
+  IncidentTopicName:
+    Description: CloudGuard SNS topic name
+
+    Value: !GetAtt CloudGuardIncidentTopic.TopicName
+
+    Export:
+      Name: !Sub '${AWS::StackName}-IncidentTopicName'
+
+  NotificationProtocol:
+    Description: Notification delivery protocol
+
+    Value: email
+
+  DeploymentEnvironment:
+    Description: Current deployment environment
+
+    Value: !Ref Environment
