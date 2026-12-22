@@ -10,9 +10,9 @@ from datetime import datetime
 # CONFIGURATION
 # --------------------------------------------------
 
-REGION = "ap-south-1"
+REGION = "Your AWS Region"
 
-ACCOUNT = "089041123242"
+ACCOUNT = "Your account ID"
 
 TABLE = boto3.resource(
     "dynamodb",
