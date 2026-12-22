@@ -1,0 +1,287 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard security auditing infrastructure using
+  AWS CloudTrail and Amazon S3 to record AWS
+  management activity and infrastructure changes.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+    Description: Deployment environment
+
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+    AllowedValues:
+      - 7
+      - 14
+      - 30
+      - 90
+    Description: Number of days to retain CloudTrail logs
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # ------------------------------------------------
+  # 1. S3 Bucket for CloudTrail audit logs
+  # ------------------------------------------------
+
+  CloudTrailLogBucket:
+    Type: AWS::S3::Bucket
+
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+
+    Properties:
+
+      BucketName: !Sub 'cloudguard-cloudtrail-cloudtraillogbucket-${AWS::AccountId}'
+
+      # Block all public access
+
+      PublicAccessBlockConfiguration:
+
+        BlockPublicAcls: true
+
+        BlockPublicPolicy: true
+
+        IgnorePublicAcls: true
+
+        RestrictPublicBuckets: true
+
+      # Disable ACL-based ownership
+
+      OwnershipControls:
+
+        Rules:
+
+          - ObjectOwnership: BucketOwnerEnforced
+
+      # Enable server-side encryption
+
+      BucketEncryption:
+
+        ServerSideEncryptionConfiguration:
+
+          - ServerSideEncryptionByDefault:
+
+              SSEAlgorithm: AES256
+
+      # Automatically expire old audit logs
+
+      LifecycleConfiguration:
+
+        Rules:
+
+          - Id: CloudGuardAuditLogRetention
+
+            Status: Enabled
+
+            ExpirationInDays: !Ref LogRetentionDays
+
+      # Resource tags
+
+      Tags:
+
+        - Key: Name
+          Value: cloudguard-cloudtrail-logs
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # ------------------------------------------------
+  # 2. S3 Bucket Policy for CloudTrail
+  # ------------------------------------------------
+
+  CloudTrailBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+
+    Properties:
+
+      Bucket: !Ref CloudTrailLogBucket
+
+      PolicyDocument:
+
+        Version: '2012-10-17'
+
+        Statement:
+
+          # Allow CloudTrail to verify bucket permissions
+
+          - Sid: AllowCloudTrailBucketCheck
+
+            Effect: Allow
+
+            Principal:
+
+              Service: cloudtrail.amazonaws.com
+
+            Action:
+
+              - s3:GetBucketAcl
+
+            Resource: !GetAtt CloudTrailLogBucket.Arn
+
+            Condition:
+
+              StringEquals:
+
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/cloudguard-trail'
+
+          # Allow CloudTrail to deliver audit logs
+
+          - Sid: AllowCloudTrailLogDelivery
+
+            Effect: Allow
+
+            Principal:
+
+              Service: cloudtrail.amazonaws.com
+
+            Action:
+
+              - s3:PutObject
+
+            Resource: !Sub '${CloudTrailLogBucket.Arn}/AWSLogs/${AWS::AccountId}/*'
+
+            Condition:
+
+              StringEquals:
+
+                s3:x-amz-acl: bucket-owner-full-control
+
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/cloudguard-trail'
+
+          # Deny insecure HTTP connections
+
+          - Sid: DenyInsecureTransport
+
+            Effect: Deny
+
+            Principal: '*'
+
+            Action: 's3:*'
+
+            Resource:
+
+              - !GetAtt CloudTrailLogBucket.Arn
+
+              - !Sub '${CloudTrailLogBucket.Arn}/*'
+
+            Condition:
+
+              Bool:
+
+                aws:SecureTransport: 'false'
+
+  # ------------------------------------------------
+  # 3. CloudTrail Trail
+  # ------------------------------------------------
+
+  CloudGuardTrail:
+    Type: AWS::CloudTrail::Trail
+
+    DependsOn: CloudTrailBucketPolicy
+
+    Properties:
+
+      TrailName: cloudguard-trail
+
+      # Enable CloudTrail logging
+
+      IsLogging: true
+
+      # Capture events across AWS regions
+
+      IsMultiRegionTrail: true
+
+      # Include IAM and other global services
+
+      IncludeGlobalServiceEvents: true
+
+      # Enable log file integrity validation
+
+      EnableLogFileValidation: true
+
+      # Store audit logs in S3
+
+      S3BucketName: !Ref CloudTrailLogBucket
+
+      # Capture write management events only
+
+      EventSelectors:
+
+        - IncludeManagementEvents: true
+
+          ReadWriteType: WriteOnly
+
+      # Resource tags
+
+      Tags:
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  TrailName:
+    Description: CloudGuard CloudTrail name
+    Value: !Ref CloudGuardTrail
+
+    Export:
+      Name: !Sub '${AWS::StackName}-TrailName'
+
+  TrailArn:
+    Description: CloudGuard CloudTrail ARN
+    Value: !GetAtt CloudGuardTrail.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-TrailArn'
+
+  AuditLogBucketName:
+    Description: S3 bucket storing CloudTrail audit logs
+    Value: !Ref CloudTrailLogBucket
+
+    Export:
+      Name: !Sub '${AWS::StackName}-AuditLogBucketName'
+
+  AuditLogBucketArn:
+    Description: ARN of the audit log bucket
+    Value: !GetAtt CloudTrailLogBucket.Arn
+
+  AuditLogLocation:
+    Description: CloudTrail audit log storage location
+    Value: !Sub 's3://${CloudTrailLogBucket}/AWSLogs/${AWS::AccountId}/CloudTrail/'
+
+  AuditLogRetention:
+    Description: Configured audit log retention in days
+    Value: !Ref LogRetentionDays
