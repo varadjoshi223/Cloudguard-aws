@@ -1,0 +1,155 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard DynamoDB infrastructure for storing
+  security and operational incidents with provisioned
+  capacity and automatic incident expiration.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+    Description: Deployment environment
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # ------------------------------------------------
+  # 1. DynamoDB Incident Table
+  # ------------------------------------------------
+
+  CloudGuardIncidentTable:
+    Type: AWS::DynamoDB::Table
+
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+
+    Properties:
+
+      # DynamoDB table name
+
+      TableName: cloudguard-incidents
+
+      # Standard table class
+
+      TableClass: STANDARD
+
+      # Provisioned billing mode
+
+      BillingMode: PROVISIONED
+
+      # Read and write capacity
+
+      ProvisionedThroughput:
+
+        ReadCapacityUnits: 1
+
+        WriteCapacityUnits: 1
+
+      # Primary key attribute definition
+
+      AttributeDefinitions:
+
+        - AttributeName: incident_id
+          AttributeType: S
+
+      # Partition key configuration
+
+      KeySchema:
+
+        - AttributeName: incident_id
+          KeyType: HASH
+
+      # Automatic expiration of old incidents
+
+      TimeToLiveSpecification:
+
+        AttributeName: expires_at
+
+        Enabled: true
+
+      # DynamoDB uses AWS-owned encryption by default
+
+      # Allow stack cleanup in development
+
+      DeletionProtectionEnabled: false
+
+      # Resource tags
+
+      Tags:
+
+        - Key: Name
+          Value: cloudguard-incidents
+
+        - Key: Project
+          Value: CloudGuard
+
+        - Key: Environment
+          Value: !Ref Environment
+
+        - Key: ManagedBy
+          Value: CloudFormation
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  IncidentTableName:
+    Description: CloudGuard DynamoDB incident table name
+
+    Value: !Ref CloudGuardIncidentTable
+
+    Export:
+      Name: !Sub '${AWS::StackName}-IncidentTableName'
+
+  IncidentTableArn:
+    Description: CloudGuard DynamoDB incident table ARN
+
+    Value: !GetAtt CloudGuardIncidentTable.Arn
+
+    Export:
+      Name: !Sub '${AWS::StackName}-IncidentTableArn'
+
+  IncidentPartitionKey:
+    Description: Primary partition key for incidents
+
+    Value: incident_id
+
+  IncidentTTLAttribute:
+    Description: Attribute used for automatic incident expiration
+
+    Value: expires_at
+
+  ReadCapacity:
+    Description: Provisioned read capacity units
+
+    Value: '1'
+
+  WriteCapacity:
+    Description: Provisioned write capacity units
+
+    Value: '1'
+
+  BillingMode:
+    Description: DynamoDB billing mode
+
+    Value: PROVISIONED
+
+  DeploymentEnvironment:
+    Description: Current deployment environment
+
+    Value: !Ref Environment
