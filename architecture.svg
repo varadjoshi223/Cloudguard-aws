@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1090" viewBox="0 0 1560 1090" role="img" aria-labelledby="title desc">
+<title id="title">CloudGuard V1 | AWS architecture</title>
+<desc id="desc">GitHub Actions publishes the store image to GHCR. In Mumbai, EventBridge routes CloudWatch alarms and CloudTrail events to Lambda for incident storage and email. IAM events arrive from Northern Virginia. A signed read API serves a local dashboard. SSM restarts the store only after approval.</desc>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path fill="#577086" d="M0 0L8 4 0 8Z"/></marker></defs>
+<rect width="1560" height="1090" fill="#f2f6fa"/><path fill="#10263d" d="M0 0H1560V117H0Z"/>
+<path fill="none" stroke="#4cd9b6" stroke-width="5" d="M48 36L72 27 96 36V56Q96 77 72 89Q48 77 48 56Z M60 54l9 9 16-18"/>
+<text x="120" y="56" font-family="DejaVu Sans, sans-serif" font-size="37" font-weight="700" text-anchor="start" fill="white">CloudGuard</text>
+<text x="121" y="87" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#b5cede">AWS security monitoring and incident recovery</text>
+<text x="1514" y="54" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="700" text-anchor="end" fill="#65dfc4">V1   /   SYSTEM ARCHITECTURE</text>
+<text x="1514" y="85" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="end" fill="white">AWS CloudFormation   •   Mumbai   /   ap-south-1</text>
+<text x="44" y="160" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#2162b1">01</text>
+<text x="90" y="160" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Build and run the store</text>
+<text x="1514" y="160" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="end" fill="#465f74">GitHub Actions publishes the image. EC2 pulls it at startup.</text>
+<rect x="44" y="181" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="45" y="194" width="6" height="59" fill="#2162b1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="65" y="216" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">GitHub</text>
+<text x="65" y="245" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Flask source + Dockerfile</text>
+<rect x="422" y="181" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="423" y="194" width="6" height="59" fill="#2162b1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="443" y="216" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">GitHub Actions</text>
+<text x="443" y="245" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Build, test and scan with Trivy</text>
+<path d="M381 224h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="800" y="181" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="801" y="194" width="6" height="59" fill="#2162b1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="821" y="216" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">GHCR</text>
+<text x="821" y="245" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">cloudguard-store image</text>
+<path d="M759 224h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="1178" y="181" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="1179" y="194" width="6" height="59" fill="#2162b1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="1199" y="216" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">EC2 in a VPC</text>
+<text x="1199" y="245" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Docker • Flask • port 5000</text>
+<path d="M1137 224h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="24" y="289" width="1512" height="366" fill="#e5eff5" stroke="none" stroke-width="1.5" rx="18"/>
+<text x="44" y="326" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#00836c">02</text>
+<text x="90" y="326" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Detect and record incidents</text>
+<text x="1514" y="326" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="end" fill="#465f74">CloudTrail also archives management events in S3 for 7 days.</text>
+<rect x="44" y="348" width="265" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="45" y="361" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="65" y="383" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">AWS API activity</text>
+<text x="65" y="412" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">EC2, security groups, S3</text>
+<rect x="351" y="348" width="264" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="352" y="361" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="372" y="383" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">CloudTrail</text>
+<text x="372" y="412" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Management writes</text>
+<path d="M310 390h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="44" y="450" width="265" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="45" y="463" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="65" y="485" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Store on EC2</text>
+<text x="65" y="514" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">CPU and HTTP logs</text>
+<rect x="351" y="450" width="264" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="352" y="463" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="372" y="485" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">CloudWatch</text>
+<text x="372" y="514" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">CPU and 5xx alarms</text>
+<path d="M310 492h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="44" y="552" width="265" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="45" y="565" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="65" y="587" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">IAM policy writes</text>
+<text x="65" y="616" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">CloudTrail • us-east-1</text>
+<rect x="351" y="552" width="264" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="352" y="565" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="372" y="587" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">EventBridge relay</text>
+<text x="372" y="616" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">N. Virginia to Mumbai</text>
+<path d="M310 594h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<path d="M616 390H636V471H656" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<path d="M616 492H656" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<path d="M616 594H636V514H656" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="662" y="450" width="255" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="663" y="463" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="683" y="485" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">EventBridge</text>
+<text x="683" y="514" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">5 rules in Mumbai</text>
+<path d="M918 492H951" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="957" y="450" width="242" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="958" y="463" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="978" y="485" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Incident Lambda</text>
+<text x="978" y="514" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Classify and group</text>
+<path d="M1200 492H1220V427H1240" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<path d="M1220 492V556H1240" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="1246" y="385" width="268" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="1247" y="398" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="1267" y="420" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">DynamoDB</text>
+<text x="1267" y="449" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Incidents • 7-day TTL</text>
+<rect x="1246" y="514" width="268" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="1247" y="527" width="6" height="59" fill="#00836c" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="1267" y="549" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Amazon SNS</text>
+<text x="1267" y="578" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Email to subscriber</text>
+<text x="930" y="570" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="middle" fill="#00836c">10-minute groups</text>
+<text x="930" y="596" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="middle" fill="#42596e">Repeat events update the count.</text>
+<text x="44" y="700" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#6a4cb1">03</text>
+<text x="90" y="700" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Investigate from a local dashboard</text>
+<text x="1514" y="700" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="end" fill="#465f74">Read requests flow to the right. Incident data returns along the same path.</text>
+<rect x="44" y="722" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="45" y="735" width="6" height="59" fill="#6a4cb1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="65" y="757" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Local viewer</text>
+<text x="65" y="786" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Python • 127.0.0.1:8765</text>
+<rect x="422" y="722" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="423" y="735" width="6" height="59" fill="#6a4cb1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="443" y="757" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">API Gateway</text>
+<text x="443" y="786" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">IAM-signed GET /v1/incidents</text>
+<path d="M381 765h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="800" y="722" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="801" y="735" width="6" height="59" fill="#6a4cb1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="821" y="757" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Reader Lambda</text>
+<text x="821" y="786" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Find possible related changes</text>
+<path d="M759 765h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="1178" y="722" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="1179" y="735" width="6" height="59" fill="#6a4cb1" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="1199" y="757" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">DynamoDB</text>
+<text x="1199" y="786" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Read incident records</text>
+<path d="M1137 765h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<text x="44" y="858" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#b1580a">04</text>
+<text x="90" y="858" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Recover with human approval</text>
+<text x="1514" y="858" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="end" fill="#465f74">The operator starts recovery separately from the dashboard.</text>
+<rect x="44" y="880" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="45" y="893" width="6" height="59" fill="#b1580a" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="65" y="915" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Operator in WSL</text>
+<text x="65" y="944" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Submit an incident ID</text>
+<rect x="422" y="880" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="423" y="893" width="6" height="59" fill="#b1580a" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="443" y="915" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">SSM Automation</text>
+<text x="443" y="944" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Check type in DynamoDB</text>
+<path d="M381 923h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="800" y="880" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="801" y="893" width="6" height="59" fill="#b1580a" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="821" y="915" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">Manual approval</text>
+<text x="821" y="944" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">15-minute decision window</text>
+<path d="M759 923h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="1178" y="880" width="336" height="85" fill="#fff" stroke="#cfdae5" stroke-width="1.5" rx="13"/>
+<rect x="1179" y="893" width="6" height="59" fill="#b1580a" stroke="none" stroke-width="1.5" rx="3"/>
+<text x="1199" y="915" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#10263d">SSM Run Command</text>
+<text x="1199" y="944" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#42596e">Restart container, test /health</text>
+<path d="M1137 923h35" stroke="#577086" fill="none" stroke-width="2.6" marker-end="url(#a)"/>
+<rect x="44" y="992" width="1470" height="66" fill="#10263d" stroke="none" stroke-width="1.5" rx="13"/>
+<text x="67" y="1033" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#ffc889">REJECT OR TIME OUT</text>
+<text x="305" y="1033" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" text-anchor="start" fill="white">Leave the container running.</text>
+<text x="757" y="1033" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#63e1be">APPROVE</text>
+<text x="882" y="1033" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" text-anchor="start" fill="white">Restart cloudguard-app on the designated EC2 instance.</text>
+</svg>
