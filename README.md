@@ -1,106 +1,70 @@
-# CloudGuard
+# CloudGuard | AWS security and operations automation
 
-### Intelligent AWS Security and Operations Automation Platform
+[**Open the interactive dashboard ↗**](https://varadjoshi223.github.io/Cloudguard-aws/) · [Architecture](#architecture) · [Run locally](#run-locally)
 
-CloudGuard is an event-driven cloud monitoring and incident
-response platform designed to detect, investigate and manage
-AWS infrastructure and application incidents.
+CloudGuard monitors a Dockerized Flask store on EC2. It captures AWS configuration changes and application alarms, groups repeated events into incidents and emails the operator through SNS.
 
-## Problem Statement
+**Try the demo.** Open **Application errors**, then select **View related change**. A security group change preceded the error alarm by six minutes. Check the affected resource and actor before deciding whether it contributed to the failure. Filter by **CRITICAL** to inspect a separate public SSH example.
 
-Cloud infrastructure faces operational failures and security
-misconfigurations that require continuous monitoring and
-timely investigation.
+The GitHub Pages dashboard runs entirely in your browser with seven simulated incidents. The AWS deployment uses an IAM-authenticated API and a local viewer. The public page has no AWS credentials, live incident data or recovery controls.
 
-CloudGuard aims to centralize incident detection, notification,
-investigation and controlled remediation.
+## Architecture
 
-## Target Use Cases
+![Build, event routing, investigation and controlled recovery in CloudGuard](docs/architecture.svg)
 
-- Security group modification detection
-- Suspicious IAM policy changes
-- Unexpected EC2 instance shutdown
-- S3 public access configuration changes
-- High CPU utilization
-- Repeated application failures
+[Open the full-size diagram](docs/architecture.svg)
 
-## Technology Stack
+### Detection and investigation
 
-- Python and Flask
-- Docker and Docker Compose
-- Git and GitHub
-- GitHub Actions
-- AWS CloudFormation
-- Amazon EC2, VPC, IAM and S3
-- Amazon CloudWatch
-- AWS CloudTrail
-- Amazon EventBridge
-- AWS Lambda
-- Amazon DynamoDB
-- Amazon SNS
-- Amazon API Gateway
-- AWS Systems Manager
+| Signal | What the operator sees |
+| --- | --- |
+| Security group modified | Rule action, affected group and AWS identity. Newly authorized public SSH gets critical severity. |
+| IAM policy modified | Policy activity forwarded from N. Virginia to Mumbai for review. |
+| EC2 stop requested | Instance ID and caller. Check current instance state and planned maintenance. |
+| S3 access configuration changed | Bucket and action. Verify effective access before declaring public exposure. |
+| High CPU or repeated server errors | CloudWatch alarm for CPU averaging at least 80% or five HTTP 5xx responses in five minutes. |
 
-## Development Progress
+- **Build.** GitHub Actions builds and tests the Flask container, scans it with Trivy and publishes the image to GHCR. EC2 pulls the image during bootstrap.
+- **Collect.** CloudTrail archives management writes in S3. CloudWatch monitors EC2 and structured application logs. Five EventBridge rules route selected events in Mumbai.
+- **Group.** The Python incident Lambda uses fixed ten-minute windows grouped by region, type, resource, actor and action. Event IDs help suppress retries. DynamoDB uses 1 RCU and 1 WCU with a seven-day incident expiry. SNS sends email on new groups.
+- **Investigate.** The sandbox reader serves an IAM-signed GET /v1/incidents request. It flags a matching infrastructure change within 15 minutes before an application error alarm as a possible cause. Timing alone cannot establish causation.
+- **Recover.** A separate SSM runbook checks for an application error incident and waits up to 15 minutes for approval. An approved run restarts the designated container and checks its health. This is a single-operator sandbox design.
 
-- [x] Dockerized Flask application
-- [x] Container health checks
-- [x] Structured JSON logging
-- [x] Controlled failure simulation
-- [x] Docker Compose configuration
-- [ ] CI/CD pipeline
-- [ ] AWS infrastructure provisioning
-- [ ] Security and operational monitoring
-- [ ] Incident detection and correlation
-- [ ] Dashboard and remediation
+## Run locally
 
-## Local Deployment
+For the interactive demo, open [docs/index.html](docs/index.html) locally in a browser or run the following from the repository root.
 
-Start the application:
+```bash
+python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
+```
+
+Visit [localhost:8080](http://127.0.0.1:8080/). No AWS account is needed.
+
+To test the store separately with Docker Compose v2, run the following and wait for the health check.
 
 ```bash
 docker compose up -d --build
-```
-
-Check container status:
-
-```bash
 docker compose ps
-```
-
-Check application health:
-
-```bash
-curl http://localhost:5000/health
-```
-
-View application logs:
-
-```bash
-docker compose logs -f
-```
-
-Stop and remove containers:
-
-```bash
+curl -fsS http://127.0.0.1:5000/health
+curl -fsS http://127.0.0.1:5000/products
+docker compose logs --tail 20
 docker compose down
 ```
 
-## Application Endpoints
+### Project files
 
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| / | GET | Homepage |
-| /health | GET | Health check |
-| /products | GET | Product catalogue |
-| /order/1 | POST | Simulated order |
-| /simulate/error | POST | Application failure |
-| /simulate/cpu | POST | CPU load simulation |
+| Directory | Contents |
+| --- | --- |
+| [application](application/) | Flask store, dependencies and Dockerfile |
+| [.github/workflows](.github/workflows/) | CI, security scanning and image publishing |
+| [cloudformation](cloudformation/) | AWS infrastructure templates |
+| [engine](engine/) | Python incident processing |
+| [docs](docs/) | Public interactive demo and architecture diagram |
 
-## Project Status
+### Verification and scope
 
-Under active development.
+The signed sandbox API returned HTTP 200 and 14 incident records during a manual test. The local viewer displayed those records. The static demo is independent of the sandbox. Live SSM rejection and approval tests are pending.
 
-## Author
+The diagram covers the AWS sandbox, including manual configuration steps. The repository alone does not provision the entire sandbox. Keep credentials and generated account-specific policies outside Git. AWS resources may incur charges.
 
-Varad Joshi
+**Varad Joshi** · [GitHub](https://github.com/varadjoshi223)
