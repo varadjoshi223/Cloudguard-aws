@@ -1,0 +1,154 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloudGuard · Incident console</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f9;color:#152943;font:14px system-ui,sans-serif}header{background:#102440;color:white}nav,main{max-width:1350px;margin:auto;padding:0 4%}nav,.row,.controls,.brand{display:flex;align-items:center;gap:14px}nav{height:74px}.brand{font-weight:730;font-size:21px;letter-spacing:-.6px;gap:9px}.space{flex:1}nav small{color:#b5c9e4}#mode{font-size:12px;color:#78efcd;background:#193e50;border:1px solid #356072;padding:6px 11px;border-radius:18px}main{padding-top:35px;padding-bottom:40px}h1{font-size:31px;letter-spacing:-1px;margin:0}p,small,dt{color:#5b6c83}p{line-height:1.6;margin:5px 0 15px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:13px 0 25px}article,section,aside{background:white;border:1px solid #dbe2ec;border-radius:13px}article{padding:18px 20px;color:#52647c}article b{display:block;font-size:30px;margin-top:6px;color:#182e49}.grid{display:grid;grid-template-columns:minmax(0,1.94fr) minmax(295px,1fr);gap:18px;align-items:start}aside{padding:22px}.controls{padding:16px;border-bottom:1px solid #e3e9f1}input,select,button{font:inherit;border:1px solid #cbd6e3;border-radius:7px;padding:9px 12px;background:white;color:inherit;min-width:0}input{flex:1}button,select{cursor:pointer}button{background:#1a53b9;color:white;border:0;font-weight:600}button:disabled{opacity:.55}table{border-collapse:collapse;text-align:left;width:100%}th,td{padding:15px 12px}th{font-size:11px;text-transform:uppercase;color:#607088;letter-spacing:1px;background:#f7f9fc}td{border-top:1px solid #e8edf3;font-size:13px}td:first-child,th:first-child{padding-left:19px}td small{display:block;margin-top:5px;overflow-wrap:anywhere}tbody tr{cursor:pointer}tbody tr:hover,tr.active{background:#eef5ff}tr.active{box-shadow:inset 3px 0 #2866d5}.badge{font-size:11px;font-weight:700;display:inline-block;border-radius:5px;padding:5px 8px;background:#eef2f8}.CRITICAL{background:#ffe9ee;color:#af2341}.HIGH{background:#fff1df;color:#9f4908}.MEDIUM{background:#e3edff;color:#2353a6}h2{margin:13px 0 8px;font-size:21px;letter-spacing:-.5px}dt,dd{font-size:13px;margin:0;overflow-wrap:anywhere}dl{display:grid;grid-template-columns:30% 1fr;gap:14px 10px}code{font-size:12px;overflow-wrap:anywhere}.related{background:#eaf6f5;border-left:3px solid #048679;padding:14px;border-radius:5px;margin-top:18px;line-height:1.6;font-size:13px}.related button{background:none;color:#02675e;padding:7px 0}#caption{padding:15px 18px}#notice{color:#963310;font-weight:600}.scroll{overflow:auto}#details{overflow-wrap:anywhere}footer{color:#69798d;font-size:12px;margin-top:20px}@media(max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}nav small{display:none}}@media(max-width:560px){main{padding-top:20px}h1{font-size:23px}article{padding:12px}.controls{flex-wrap:wrap}input{flex-basis:100%}td,th{padding:10px 5px}td:first-child,th:first-child{padding-left:10px}.brand{font-size:18px}.row{align-items:start}}
+</style>
+<header><nav><div class="brand"><svg width="29" height="33" viewBox="0 0 32 36" aria-hidden="true"><path d="M16 2 29 7V17Q29 27 16 34Q3 27 3 17V7Z" stroke="#70edcd" stroke-width="2.5" fill="none"/><path d="M9 17l5 5 9-10" fill="none" stroke="#70edcd" stroke-width="3"/></svg>CloudGuard</div><small> / &nbsp; Security operations</small><div class="space"></div><small id="sync"></small><span id="mode">Connecting</span></nav></header>
+<main><div class="row"><div class="space"><h1>Incident console</h1><p>Investigate changes and application alarms across your AWS account.</p></div><button id="refresh">↻ Refresh</button></div>
+<div role="status" id="notice"></div><div class="stats" id="stats"></div>
+<div class="grid"><section><div class="controls"><input type="search" id="search" aria-label="Search incidents" placeholder="Search resource, actor or ID"><select aria-label="Filter severity" id="severity"><option value="">All severities</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option></select></div>
+<div class="scroll"><table><thead><tr><th>Incident / resource</th><th>Severity</th><th>Events</th><th>First seen</th></tr></thead><tbody id="list"></tbody></table></div><div id="caption"></div></section><aside id="details"></aside></div>
+<footer>Times in UTC · Counts cover loaded records · Refresh manually to limit reads</footer></main>
+<script>
+const el=id=>document.getElementById(id)
+const names={APPLICATION_ERRORS:"Application errors",EC2_STOP_REQUEST:"EC2 stop requested",HIGH_CPU:"High CPU",IAM_POLICY_REVIEW:"IAM policy change",PUBLIC_SSH_RULE:"Public SSH rule",S3_ACCESS_REVIEW:"S3 access change",SECURITY_GROUP_CHANGE:"Security group change"}
+const tips={APPLICATION_ERRORS:"Inspect 5xx logs in /cloudguard/application. Check service health before requesting a restart.",HIGH_CPU:"Check EC2 CPU graphs and compare the load with recent requests.",PUBLIC_SSH_RULE:"Check whether TCP 22 is reachable from the internet. Review the rule with its owner.",IAM_POLICY_REVIEW:"Check the affected identity and policy in CloudTrail in Northern Virginia.",S3_ACCESS_REVIEW:"Review bucket and account public access settings before concluding the bucket is public.",EC2_STOP_REQUEST:"Confirm the current instance state and check the maintenance schedule.",SECURITY_GROUP_CHANGE:"Compare the changed rules against approved access."}
+function put(parent,tag,value,cls=''){const n=document.createElement(tag);n.textContent=value??'—';n.className=cls;parent.append(n);return n}
+let rows=[],chosen
+const date=x=>new Date(x).toISOString().slice(0,19).replace('T',' ')
+function badge(p,r){put(p,'span',r.severity,'badge '+r.severity)}
+function render(){
+ const filtered=rows.filter(r=>(!el('severity').value||r.severity===el('severity').value)&&[names[r.incident_type],...Object.values(r)].join(' ').toLowerCase().includes(el('search').value.trim().toLowerCase()))
+ const current=filtered.find(x=>x.incident_id===chosen)||filtered[0]
+ const list=el('list'),d=el('details'); list.replaceChildren(); d.replaceChildren()
+ for(const r of filtered){
+  const tr=put(list,'tr','',current===r?'active':'');tr.tabIndex=0
+  tr.onclick=()=>{chosen=r.incident_id;render();if(innerWidth<=900)d.scrollIntoView()}
+  tr.onkeydown=e=>{if(e.key==='Enter')tr.click()}
+  const cell=put(tr,'td','');put(cell,'strong',names[r.incident_type]||r.incident_type);put(cell,'small',r.resource_id)
+  badge(put(tr,'td',''),r);put(tr,'td',r.occurrence_count);put(tr,'td',date(r.first_seen).slice(5,16))
+ }
+ el('caption').textContent=filtered.length+' of '+rows.length+' incidents'
+ if(!current){put(d,'p','No incidents match this view.');return}
+ const r=current;badge(d,r);put(d,'h2',names[r.incident_type]||r.incident_type);put(d,'code',r.incident_id)
+ const dl=put(d,'dl','')
+ for(const [k,v] of Object.entries({Status:r.status,Actor:r.actor,Action:r.action,Resource:r.resource_id,Region:r.region,Time:date(r.first_seen),SNS:r.notified?'Published':'Unconfirmed'})){put(dl,'dt',k);put(dl,'dd',v)}
+ const c=r.possible_cause
+ if(c){const box=put(d,'div','','related');put(box,'strong','Possible cause · review needed');put(box,'div',c.action+' on '+c.resource+' occurred '+c.seconds_before+' seconds earlier. Timing alone cannot establish cause.');put(box,'button','View related change →').onclick=()=>{el('severity').value='';el('search').value='';chosen=c.id;render()}}
+ put(d,'h3','Suggested check');put(d,'p',tips[r.incident_type]||'Review the original AWS event.')
+}
+async function load(){
+ el('refresh').disabled=true
+ try{const data={
+  "items": [
+    {
+      "incident_id": "INC-000000000000000000000001",
+      "incident_type": "APPLICATION_ERRORS",
+      "actor": "aws.cloudwatch",
+      "resource_id": "cloudguard-application-errors",
+      "action": "cloudguard-application-errors",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:52:00Z",
+      "occurrence_count": 4,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH",
+      "possible_cause": {
+        "id": "INC-000000000000000000000002",
+        "action": "RevokeSecurityGroupIngress",
+        "seconds_before": 360,
+        "resource": "sg-demo"
+      }
+    },
+    {
+      "incident_id": "INC-000000000000000000000002",
+      "incident_type": "SECURITY_GROUP_CHANGE",
+      "actor": "dev-operator",
+      "resource_id": "sg-demo",
+      "action": "RevokeSecurityGroupIngress",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:46:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "MEDIUM"
+    },
+    {
+      "incident_id": "INC-000000000000000000000003",
+      "incident_type": "PUBLIC_SSH_RULE",
+      "actor": "test-developer",
+      "resource_id": "sg-preview",
+      "action": "AuthorizeSecurityGroupIngress",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:40:00Z",
+      "occurrence_count": 2,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "CRITICAL"
+    },
+    {
+      "incident_id": "INC-000000000000000000000004",
+      "incident_type": "IAM_POLICY_REVIEW",
+      "actor": "admin-demo",
+      "resource_id": "test-developer",
+      "action": "AttachUserPolicy",
+      "region": "us-east-1",
+      "first_seen": "2026-12-22T10:34:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH"
+    },
+    {
+      "incident_id": "INC-000000000000000000000005",
+      "incident_type": "S3_ACCESS_REVIEW",
+      "actor": "dev-operator",
+      "resource_id": "demo-store-media",
+      "action": "PutBucketPolicy",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:28:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH"
+    },
+    {
+      "incident_id": "INC-000000000000000000000006",
+      "incident_type": "EC2_STOP_REQUEST",
+      "actor": "ops-demo",
+      "resource_id": "i-demo",
+      "action": "StopInstances",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:22:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH"
+    },
+    {
+      "incident_id": "INC-000000000000000000000007",
+      "incident_type": "HIGH_CPU",
+      "actor": "aws.cloudwatch",
+      "resource_id": "cloudguard-high-cpu",
+      "action": "cloudguard-high-cpu",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:16:00Z",
+      "occurrence_count": 2,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "MEDIUM"
+    }
+  ],
+  "partial": false
+};rows=data.items.sort((a,b)=>Date.parse(b.first_seen)-Date.parse(a.first_seen))
+ el('mode').textContent=data.live?'AWS · Mumbai':'Demo data'
+ el('notice').textContent=data.partial?'Partial scan. Other records and possible causes may be missing.':''
+ el('sync').textContent='Updated '+new Date().toISOString().slice(11,19)+' UTC'
+ el('stats').replaceChildren()
+ for(const [title,value] of [['Open incidents',rows.filter(r=>r.status==='OPEN').length],['Critical',rows.filter(r=>r.severity==='CRITICAL').length],['Distinct events',rows.reduce((n,r)=>n+Number(r.occurrence_count),0)],['Possible causes',rows.filter(r=>r.possible_cause).length]])put(put(el('stats'),'article',title),'b',value)
+ render()
+ }catch{el('notice').textContent='Refresh failed. Any displayed data is stale. Check AWS login, API permissions and the local viewer.'}
+ finally{el('refresh').disabled=false}
+}
+el('refresh').onclick=load;el('search').oninput=render;el('severity').onchange=render;load()
+</script></html>

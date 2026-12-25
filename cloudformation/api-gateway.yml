@@ -1,0 +1,529 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  CloudGuard API infrastructure for retrieving
+  security and operational incidents from DynamoDB
+  using AWS Lambda and API Gateway.
+
+# --------------------------------------------------
+# PARAMETERS
+# --------------------------------------------------
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: development
+    AllowedValues:
+      - development
+      - testing
+      - production
+
+  ApiId:
+    Type: String
+    Description: Existing CloudGuard HTTP API ID
+    AllowedPattern: '^[a-z0-9]+$'
+
+  TableName:
+    Type: String
+    Default: cloudguard-incidents
+    Description: Existing DynamoDB incident table
+
+  LogRetentionDays:
+    Type: Number
+    Default: 3
+    AllowedValues:
+      - 1
+      - 3
+      - 5
+      - 7
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # ------------------------------------------------
+  # 1. CloudWatch Log Group
+  # ------------------------------------------------
+
+  ReaderLogs:
+    Type: AWS::Logs::LogGroup
+
+    Properties:
+
+      LogGroupName: /aws/lambda/cloudguard-incident-reader
+
+      RetentionInDays: !Ref LogRetentionDays
+
+  # ------------------------------------------------
+  # 2. Lambda Execution Role
+  # ------------------------------------------------
+
+  ReaderRole:
+    Type: AWS::IAM::Role
+
+    Properties:
+
+      RoleName: CloudGuardV1Reader
+
+      PermissionsBoundary: !Sub
+        'arn:aws:iam::${AWS::AccountId}:policy/CloudGuardV1Boundary'
+
+      AssumeRolePolicyDocument:
+
+        Version: '2012-10-17'
+
+        Statement:
+
+          - Effect: Allow
+
+            Principal:
+              Service: lambda.amazonaws.com
+
+            Action: sts:AssumeRole
+
+      Policies:
+
+        - PolicyName: CloudGuardReadIncidents
+
+          PolicyDocument:
+
+            Version: '2012-10-17'
+
+            Statement:
+
+              - Sid: ReadIncidentTable
+
+                Effect: Allow
+
+                Action:
+                  - dynamodb:Scan
+
+                Resource: !Sub
+                  'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TableName}'
+
+              - Sid: WriteLambdaLogs
+
+                Effect: Allow
+
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+
+                Resource: !GetAtt ReaderLogs.Arn
+
+  # ------------------------------------------------
+  # 3. Lambda Incident Reader
+  # ------------------------------------------------
+
+  Reader:
+    Type: AWS::Lambda::Function
+
+    DependsOn: ReaderLogs
+
+    Properties:
+
+      FunctionName: cloudguard-incident-reader
+
+      Description: >
+        Retrieves CloudGuard incidents from DynamoDB
+        and identifies possible related infrastructure
+        changes.
+
+      Runtime: python3.13
+
+      Handler: index.handler
+
+      Architectures:
+        - arm64
+
+      MemorySize: 128
+
+      Timeout: 20
+
+      Role: !GetAtt ReaderRole.Arn
+
+      Environment:
+
+        Variables:
+
+          TABLE_NAME: !Ref TableName
+
+          ENVIRONMENT: !Ref Environment
+
+          INSTANCE_ID: !ImportValue cloudguard-compute-InstanceId
+
+          SECURITY_GROUP_ID: !ImportValue cloudguard-compute-SecurityGroupId
+
+      Code:
+
+        ZipFile: |
+          import boto3
+          import json
+          import os
+          import time
+          import logging
+
+          from datetime import datetime
+          from decimal import Decimal
+
+          logger = logging.getLogger()
+          logger.setLevel(logging.INFO)
+
+          dynamodb = boto3.resource("dynamodb")
+
+          table = dynamodb.Table(
+              os.environ["TABLE_NAME"]
+          )
+
+          INSTANCE_ID = os.environ["INSTANCE_ID"]
+          SECURITY_GROUP_ID = os.environ["SECURITY_GROUP_ID"]
+          REGION = os.environ["AWS_REGION"]
+
+
+          # Convert DynamoDB numbers into JSON numbers
+
+          def convert_decimal(value):
+
+              if isinstance(value, Decimal):
+
+                  if value == value.to_integral_value():
+                      return int(value)
+
+                  return float(value)
+
+              raise TypeError("Unsupported data type")
+
+
+          # Convert timestamp into seconds
+
+          def timestamp(record):
+
+              try:
+                  return datetime.fromisoformat(
+                      record["first_seen"]
+                  ).timestamp()
+
+              except (ValueError, TypeError, KeyError):
+                  return None
+
+
+          # Identify possible related incidents
+
+          def correlate_incidents(incidents):
+
+              changes = []
+
+              for incident in incidents:
+
+                  incident_type = incident.get(
+                      "incident_type"
+                  )
+
+                  resource = incident.get(
+                      "resource_id"
+                  )
+
+                  if incident.get("region") != REGION:
+                      continue
+
+                  if incident_type in (
+                      "SECURITY_GROUP_CHANGE",
+                      "PUBLIC_SSH_RULE"
+                  ) and resource == SECURITY_GROUP_ID:
+
+                      changes.append(incident)
+
+                  elif (
+                      incident_type == "EC2_STOP_REQUEST"
+                      and resource == INSTANCE_ID
+                  ):
+
+                      changes.append(incident)
+
+              for incident in incidents:
+
+                  if incident.get(
+                      "incident_type"
+                  ) != "APPLICATION_ERRORS":
+                      continue
+
+                  if incident.get("region") != REGION:
+                      continue
+
+                  incident_time = timestamp(incident)
+
+                  if incident_time is None:
+                      continue
+
+                  related_changes = []
+
+                  for change in changes:
+
+                      change_time = timestamp(change)
+
+                      if change_time is None:
+                          continue
+
+                      difference = incident_time - change_time
+
+                      if 0 < difference <= 900:
+
+                          related_changes.append(
+                              (difference, change)
+                          )
+
+                  if related_changes:
+
+                      difference, change = min(
+                          related_changes,
+                          key=lambda item: item[0]
+                      )
+
+                      incident["possible_cause"] = {
+                          "id": change.get("incident_id"),
+                          "action": change.get("action"),
+                          "resource": change.get("resource_id"),
+                          "seconds_before": int(difference)
+                      }
+
+              return incidents
+
+
+          # Generate HTTP response
+
+          def response(status_code, body):
+
+              return {
+                  "statusCode": status_code,
+                  "headers": {
+                      "Content-Type": "application/json",
+                      "Cache-Control": "no-store"
+                  },
+                  "body": json.dumps(
+                      body,
+                      default=convert_decimal
+                  )
+              }
+
+
+          # Main Lambda handler
+
+          def handler(event, context):
+
+              try:
+
+                  incidents = []
+
+                  scan_parameters = {
+                      "Limit": 8
+                  }
+
+                  allowed_fields = [
+                      "incident_id",
+                      "incident_type",
+                      "severity",
+                      "actor",
+                      "resource_id",
+                      "region",
+                      "status",
+                      "action",
+                      "first_seen",
+                      "occurrence_count",
+                      "notified"
+                  ]
+
+                  last_key = None
+
+                  # Limit reads for low-capacity DynamoDB
+
+                  for page in range(10):
+
+                      result = table.scan(
+                          **scan_parameters
+                      )
+
+                      for item in result.get("Items", []):
+
+                          expiry = item.get("expires_at")
+
+                          if expiry is not None:
+
+                              if int(expiry) <= int(time.time()):
+                                  continue
+
+                          if timestamp(item) is None:
+                              continue
+
+                          if not item.get("incident_type"):
+                              continue
+
+                          incident = {
+                              key: item[key]
+                              for key in allowed_fields
+                              if key in item
+                          }
+
+                          incidents.append(incident)
+
+                      last_key = result.get(
+                          "LastEvaluatedKey"
+                      )
+
+                      if not last_key:
+                          break
+
+                      if context.get_remaining_time_in_millis() < 5500:
+                          break
+
+                      scan_parameters[
+                          "ExclusiveStartKey"
+                      ] = last_key
+
+                      if page < 9:
+                          time.sleep(1)
+
+                  # Sort newest incidents first
+
+                  incidents.sort(
+                      key=timestamp,
+                      reverse=True
+                  )
+
+                  # Perform incident correlation
+
+                  incidents = correlate_incidents(
+                      incidents
+                  )
+
+                  logger.info(
+                      "Retrieved %s incidents",
+                      len(incidents)
+                  )
+
+                  return response(
+                      200,
+                      {
+                          "count": len(incidents),
+                          "items": incidents,
+                          "partial": bool(last_key)
+                      }
+                  )
+
+              except Exception:
+
+                  logger.exception(
+                      "Failed to retrieve incidents"
+                  )
+
+                  return response(
+                      500,
+                      {
+                          "message": "Unable to retrieve incidents"
+                      }
+                  )
+
+  # ------------------------------------------------
+  # 4. API Gateway Lambda Integration
+  # ------------------------------------------------
+
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+
+    Properties:
+
+      ApiId: !Ref ApiId
+
+      IntegrationType: AWS_PROXY
+
+      IntegrationUri: !GetAtt Reader.Arn
+
+      PayloadFormatVersion: '2.0'
+
+      TimeoutInMillis: 24000
+
+  # ------------------------------------------------
+  # 5. API Gateway Route
+  # ------------------------------------------------
+
+  Route:
+    Type: AWS::ApiGatewayV2::Route
+
+    Properties:
+
+      ApiId: !Ref ApiId
+
+      RouteKey: 'GET /incidents'
+
+      AuthorizationType: AWS_IAM
+
+      Target: !Sub 'integrations/${Integration}'
+
+  # ------------------------------------------------
+  # 6. Lambda Invocation Permission
+  # ------------------------------------------------
+
+  Permission:
+    Type: AWS::Lambda::Permission
+
+    Properties:
+
+      FunctionName: !Ref Reader
+
+      Action: lambda:InvokeFunction
+
+      Principal: apigateway.amazonaws.com
+
+      SourceArn: !Sub
+        'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/v1/GET/incidents'
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  IncidentUrl:
+
+    Description: CloudGuard incident API endpoint after stage creation
+
+    Value: !Sub
+      'https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com/v1/incidents'
+
+  LambdaFunctionName:
+
+    Description: Incident reader Lambda function
+
+    Value: !Ref Reader
+
+  LambdaFunctionArn:
+
+    Description: Incident reader Lambda ARN
+
+    Value: !GetAtt Reader.Arn
+
+  LambdaExecutionRole:
+
+    Description: Lambda execution role
+
+    Value: !Ref ReaderRole
+
+  ApiGatewayId:
+
+    Description: CloudGuard HTTP API ID
+
+    Value: !Ref ApiId
+
+  LogGroupName:
+
+    Description: Lambda CloudWatch log group
+
+    Value: !Ref ReaderLogs
+
+  DeploymentEnvironment:
+
+    Description: Current environment
+
+    Value: !Ref Environment

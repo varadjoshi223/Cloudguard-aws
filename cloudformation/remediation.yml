@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Manually approved CloudGuard Docker restart on the demo instance only
+Parameters:
+  Operator:
+    Type: String
+    Default: Cloudguard
+    AllowedPattern: '[A-Za-z0-9+=,.@_-]+'
+Resources:
+  RestartCommand:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudGuard-RestartContainer
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Restart the CloudGuard demo and check its local health
+        mainSteps:
+          - action: aws:runShellScript
+            name: restart
+            inputs:
+              timeoutSeconds: '90'
+              runCommand:
+                - |
+                  set -eu
+                  docker restart --time 15 cloudguard-app
+                  for i in $(seq 1 12); do
+                    if curl --max-time 3 -fsS http://127.0.0.1:5000/health; then exit 0; fi
+                    sleep 2
+                  done
+                  echo "Health check failed after restart" >&2
+                  exit 1
+  AutomationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: CloudGuardV1Restart
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/CloudGuardV1Boundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ssm.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:automation-execution/*
+      Policies:
+        - PolicyName: FixedDemoRestart
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/cloudguard-incidents
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:document/${RestartCommand}
+                  - !Sub
+                    - arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}
+                    - Server: !ImportValue cloudguard-compute-InstanceId
+              - Effect: Allow
+                Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations, ssm:ListCommands]
+                Resource: '*'
+  Recovery:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudGuard-ApproveRestart
+      DocumentType: Automation
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '0.3'
+        description: Review an application error before restarting the CloudGuard store
+        assumeRole: !GetAtt AutomationRole.Arn
+        parameters:
+          Incident:
+            type: String
+            allowedPattern: '^INC-[a-f0-9]{24}$'
+        mainSteps:
+          - name: checkIncident
+            action: aws:assertAwsResourceProperty
+            timeoutSeconds: 30
+            onFailure: Abort
+            inputs:
+              Service: dynamodb
+              Api: GetItem
+              TableName: cloudguard-incidents
+              Key:
+                incident_id:
+                  S: '{{ Incident }}'
+              PropertySelector: $.Item.incident_type.S
+              DesiredValues: [APPLICATION_ERRORS]
+          - name: approveRestart
+            action: aws:approve
+            timeoutSeconds: 900
+            onFailure: Abort
+            inputs:
+              Approvers:
+                - !Sub arn:aws:iam::${AWS::AccountId}:user/${Operator}
+              MinRequiredApprovals: 1
+              Message: 'Review {{ Incident }} and approve brief downtime for cloudguard-app.'
+          - name: restartContainer
+            action: aws:runCommand
+            timeoutSeconds: 180
+            onFailure: Abort
+            inputs:
+              DocumentName: !Ref RestartCommand
+              InstanceIds:
+                - !ImportValue cloudguard-compute-InstanceId
+  # Reserve the API ID before granting permission to configure routes.
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: cloudguard-incidents
+      ProtocolType: HTTP
+      Tags: {Project: CloudGuard}
+Outputs:
+  ApiId:
+    Value: !Ref Api

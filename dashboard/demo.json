@@ -1,0 +1,102 @@
+{
+  "items": [
+    {
+      "incident_id": "INC-000000000000000000000001",
+      "incident_type": "APPLICATION_ERRORS",
+      "actor": "aws.cloudwatch",
+      "resource_id": "cloudguard-application-errors",
+      "action": "cloudguard-application-errors",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:52:00Z",
+      "occurrence_count": 4,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH",
+      "possible_cause": {
+        "id": "INC-000000000000000000000002",
+        "action": "RevokeSecurityGroupIngress",
+        "seconds_before": 360,
+        "resource": "sg-demo"
+      }
+    },
+    {
+      "incident_id": "INC-000000000000000000000002",
+      "incident_type": "SECURITY_GROUP_CHANGE",
+      "actor": "dev-operator",
+      "resource_id": "sg-demo",
+      "action": "RevokeSecurityGroupIngress",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:46:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "MEDIUM"
+    },
+    {
+      "incident_id": "INC-000000000000000000000003",
+      "incident_type": "PUBLIC_SSH_RULE",
+      "actor": "test-developer",
+      "resource_id": "sg-preview",
+      "action": "AuthorizeSecurityGroupIngress",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:40:00Z",
+      "occurrence_count": 2,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "CRITICAL"
+    },
+    {
+      "incident_id": "INC-000000000000000000000004",
+      "incident_type": "IAM_POLICY_REVIEW",
+      "actor": "admin-demo",
+      "resource_id": "test-developer",
+      "action": "AttachUserPolicy",
+      "region": "us-east-1",
+      "first_seen": "2026-12-22T10:34:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH"
+    },
+    {
+      "incident_id": "INC-000000000000000000000005",
+      "incident_type": "S3_ACCESS_REVIEW",
+      "actor": "dev-operator",
+      "resource_id": "demo-store-media",
+      "action": "PutBucketPolicy",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:28:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH"
+    },
+    {
+      "incident_id": "INC-000000000000000000000006",
+      "incident_type": "EC2_STOP_REQUEST",
+      "actor": "ops-demo",
+      "resource_id": "i-demo",
+      "action": "StopInstances",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:22:00Z",
+      "occurrence_count": 1,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "HIGH"
+    },
+    {
+      "incident_id": "INC-000000000000000000000007",
+      "incident_type": "HIGH_CPU",
+      "actor": "aws.cloudwatch",
+      "resource_id": "cloudguard-high-cpu",
+      "action": "cloudguard-high-cpu",
+      "region": "ap-south-1",
+      "first_seen": "2026-12-22T10:16:00Z",
+      "occurrence_count": 2,
+      "status": "OPEN",
+      "notified": true,
+      "severity": "MEDIUM"
+    }
+  ],
+  "partial": false
+}

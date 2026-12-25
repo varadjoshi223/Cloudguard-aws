@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CloudGuard IAM forwarding to the same account in Mumbai
+Conditions:
+  Virginia: !Equals [!Ref 'AWS::Region', us-east-1]
+Resources:
+  Forwarder:
+    Type: AWS::IAM::Role
+    Condition: Virginia
+    Properties:
+      RoleName: CloudGuardV1Forward
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/CloudGuardV1Boundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub arn:aws:events:us-east-1:${AWS::AccountId}:rule/cloudguard-iam-forwarding
+      Policies:
+        - PolicyName: ForwardToMumbai
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: events:PutEvents
+                Resource: !Sub arn:aws:events:ap-south-1:${AWS::AccountId}:event-bus/default
+  IAMForwardingRule:
+    Type: AWS::Events::Rule
+    Condition: Virginia
+    Properties:
+      Name: cloudguard-iam-forwarding
+      State: ENABLED
+      EventPattern:
+        account: [!Ref 'AWS::AccountId']
+        source: [aws.iam]
+        detail-type: [AWS API Call via CloudTrail]
+        detail:
+          eventSource: [iam.amazonaws.com]
+          errorCode: [{exists: false}]
+          eventName:
+            - CreatePolicy
+            - DeletePolicy
+            - CreatePolicyVersion
+            - DeletePolicyVersion
+            - SetDefaultPolicyVersion
+            - AttachUserPolicy
+            - DetachUserPolicy
+            - AttachRolePolicy
+            - DetachRolePolicy
+            - AttachGroupPolicy
+            - DetachGroupPolicy
+            - PutUserPolicy
+            - DeleteUserPolicy
+            - PutRolePolicy
+            - DeleteRolePolicy
+            - PutGroupPolicy
+            - DeleteGroupPolicy
+            - UpdateAssumeRolePolicy
+      Targets:
+        - Id: Mumbai
+          Arn: !Sub arn:aws:events:ap-south-1:${AWS::AccountId}:event-bus/default
+          RoleArn: !GetAtt Forwarder.Arn
+Outputs:
+  Rule:
+    Condition: Virginia
+    Value: !GetAtt IAMForwardingRule.Arn

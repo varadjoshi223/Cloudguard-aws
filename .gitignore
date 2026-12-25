@@ -109,3 +109,7 @@ venv/
 
 # Security scan reports
 gitleaks-report.json
+/iam/*.json
+__pycache__/
+.env
+.aws/
