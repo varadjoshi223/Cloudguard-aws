@@ -49,7 +49,6 @@ flowchart LR
     READ -->|Read records| DB
 ```
 
-[View the full architecture, including CI and recovery](docs/architecture.svg)
 
 ### Fingerprinting and noise reduction
 
